@@ -80,6 +80,7 @@ position. It's handy for tuning (see [`examples/NightMode`](examples/NightMode))
 ```cpp
 radar.setSensitivity(50);            // thresholds x2 → half as sensitive
 radar.setSensitivity(100);           // factory thresholds
+radar.setSensitivityLevels(50, 100); // moving targets half as sensitive, stationary unchanged
 radar.setThresholds(60, 9, 80, 18);  // motion near/far, stationary near/far
 
 RD_03E::Parameters p;
@@ -123,6 +124,7 @@ and return `false` if it doesn't respond.
 | Method | Description |
 | --- | --- |
 | `setSensitivity(percent)` | 100 = factory thresholds, 50 = half as sensitive, 200 = twice as sensitive (10–400) |
+| `setSensitivityLevels(motion, still)` | separate percentages for moving and stationary targets |
 | `setThresholds(mNear, mFar, sNear, sFar)` | set detection thresholds directly (higher = less sensitive) |
 | `readParameters(Parameters&)` | read ranges, thresholds, filters and calibration from the module |
 

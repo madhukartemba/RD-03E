@@ -15,6 +15,7 @@ getRestDistance	KEYWORD2
 resetMotionFilter	KEYWORD2
 setSensitivity	KEYWORD2
 setThresholds	KEYWORD2
+setSensitivityLevels	KEYWORD2
 readParameters	KEYWORD2
 RD_03E_BAUD_RATE	LITERAL1
 RD_03E_STATUS_ABSENT	LITERAL1

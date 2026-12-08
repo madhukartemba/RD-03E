@@ -294,15 +294,24 @@ bool RD_03E::setThresholds(float motionNear, float motionFar, float stillNear, f
   return ok;
 }
 
-bool RD_03E::setSensitivity(uint16_t percent, unsigned long timeoutMs) {
+static float sensitivityScale(uint16_t percent) {
   if (percent < 10) {
     percent = 10;
   } else if (percent > 400) {
     percent = 400;
   }
-  float scale = 100.0f / percent;
-  return setThresholds(DEFAULT_MOTION_NEAR_THRESHOLD * scale, DEFAULT_MOTION_FAR_THRESHOLD * scale,
-                       DEFAULT_STILL_NEAR_THRESHOLD * scale, DEFAULT_STILL_FAR_THRESHOLD * scale, timeoutMs);
+  return 100.0f / percent;
+}
+
+bool RD_03E::setSensitivity(uint16_t percent, unsigned long timeoutMs) {
+  return setSensitivityLevels(percent, percent, timeoutMs);
+}
+
+bool RD_03E::setSensitivityLevels(uint16_t motionPercent, uint16_t stillPercent, unsigned long timeoutMs) {
+  float motion = sensitivityScale(motionPercent);
+  float still = sensitivityScale(stillPercent);
+  return setThresholds(DEFAULT_MOTION_NEAR_THRESHOLD * motion, DEFAULT_MOTION_FAR_THRESHOLD * motion,
+                       DEFAULT_STILL_NEAR_THRESHOLD * still, DEFAULT_STILL_FAR_THRESHOLD * still, timeoutMs);
 }
 
 bool RD_03E::readParameters(Parameters& out, unsigned long timeoutMs) {

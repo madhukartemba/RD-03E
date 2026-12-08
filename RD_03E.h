@@ -131,6 +131,9 @@ public:
   // Convenience: 100 = factory thresholds, 50 = thresholds doubled (half as
   // sensitive), 200 = thresholds halved (twice as sensitive). Range 10..400.
   bool setSensitivity(uint16_t percent, unsigned long timeoutMs = 300);
+  // Separate sensitivity for moving and stationary (micro-motion) targets, e.g.
+  // lower motion sensitivity at night while still detecting someone asleep.
+  bool setSensitivityLevels(uint16_t motionPercent, uint16_t stillPercent, unsigned long timeoutMs = 300);
   // Read the module's current parameters.
   bool readParameters(Parameters& out, unsigned long timeoutMs = 300);
 };
