@@ -163,3 +163,7 @@ ACK      FD FC FB FA | length u16 | command|0x0100 | status u16 (0 = OK) | data 
 
 Frame format first described in this [video](https://youtu.be/AeF3XvX2t1Q?si=3PBxxAQGchgNPIiH) by
 [Electronic Clinic](https://www.youtube.com/@ElectroniClinic).
+
+## License
+
+[MIT](LICENSE) © 2025-2026 Madhukar Temba
