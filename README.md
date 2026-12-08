@@ -1,6 +1,6 @@
 # RD-03E
 
-[![Arduino Library](https://img.shields.io/badge/Arduino-library-00979D?logo=arduino&logoColor=white)](https://github.com/madhukartemba/RD-03E)
+[![Arduino Library Manager](https://img.shields.io/badge/Arduino-Library%20Manager-00979D?logo=arduino&logoColor=white)](https://docs.arduino.cc/libraries/rd-03e-radar-sensor/)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-compatible-F5822A?logo=platformio&logoColor=white)](https://github.com/madhukartemba/RD-03E)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -23,7 +23,8 @@ small movements in software, and sets the module's detection sensitivity over UA
 lib_deps = https://github.com/madhukartemba/RD-03E.git
 ```
 
-**Arduino IDE**: *Sketch → Include Library → Add .ZIP Library…* and select a ZIP of this repository.
+**Arduino IDE**: open the Library Manager (*Tools → Manage Libraries…*), search for
+**RD-03E Radar Sensor** and click *Install*.
 
 ## Wiring
 
