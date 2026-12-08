@@ -38,20 +38,23 @@ void RD_03E::run() {
     if (rxByte < 0) {
       break;
     }
+    feedReportByte(static_cast<uint8_t>(rxByte));
+  }
+}
 
-    // keep a sliding window of the last 7 bytes
-    if (frameFill < frameSize) {
-      frame[frameFill++] = static_cast<uint8_t>(rxByte);
-    } else {
-      memmove(frame, frame + 1, frameSize - 1);
-      frame[frameSize - 1] = static_cast<uint8_t>(rxByte);
-    }
+void RD_03E::feedReportByte(uint8_t b) {
+  // keep a sliding window of the last 7 bytes
+  if (frameFill < frameSize) {
+    frame[frameFill++] = b;
+  } else {
+    memmove(frame, frame + 1, frameSize - 1);
+    frame[frameSize - 1] = b;
+  }
 
-    if (frameFill == frameSize && frame[0] == 0xAA && frame[1] == 0xAA && frame[5] == 0x55 && frame[6] == 0x55) {
-      uint16_t range = (static_cast<uint16_t>(frame[4]) << 8) | frame[3];
-      handleFrame(frame[2], range);
-      frameFill = 0;
-    }
+  if (frameFill == frameSize && frame[0] == 0xAA && frame[1] == 0xAA && frame[5] == 0x55 && frame[6] == 0x55) {
+    uint16_t range = (static_cast<uint16_t>(frame[4]) << 8) | frame[3];
+    handleFrame(frame[2], range);
+    frameFill = 0;
   }
 }
 
@@ -160,4 +163,179 @@ void RD_03E::resetMotionFilter() {
   restValid = false;
   displacedSince = 0;
   lastSignificantMotion = 0;
+}
+
+// -----------------------------------------------------------------------------
+// Module configuration
+// -----------------------------------------------------------------------------
+
+static const uint8_t CMD_HEADER[4] = { 0xFD, 0xFC, 0xFB, 0xFA };
+static const uint8_t CMD_TAIL[4] = { 0x04, 0x03, 0x02, 0x01 };
+
+static void putU16(uint8_t* p, uint16_t v) {
+  p[0] = v & 0xFF;
+  p[1] = v >> 8;
+}
+
+static uint16_t getU16(const uint8_t* p) {
+  return p[0] | (static_cast<uint16_t>(p[1]) << 8);
+}
+
+static float getF32(const uint8_t* p) {
+  float f;
+  memcpy(&f, p, sizeof f);  // little-endian IEEE-754 on both sides
+  return f;
+}
+
+bool RD_03E::sendCommand(uint16_t cmd, const uint8_t* data, uint16_t dataLen,
+                         uint8_t* reply, uint16_t replyMax, uint16_t* replyLen, unsigned long timeoutMs) {
+  uint8_t head[8];
+  memcpy(head, CMD_HEADER, 4);
+  putU16(head + 4, dataLen + 2);
+  putU16(head + 6, cmd);
+  hardwareSerial.write(head, sizeof head);
+  if (dataLen) {
+    hardwareSerial.write(data, dataLen);
+  }
+  hardwareSerial.write(CMD_TAIL, sizeof CMD_TAIL);
+
+  // wait for: FD FC FB FA | len | (cmd | 0x0100) | status | data | 04 03 02 01
+  uint8_t payload[64];
+  uint16_t len = 0, pos = 0;
+  int state = 0;  // 0-3 header, 4-5 length, 6 payload, 7-10 tail
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    int c = hardwareSerial.read();
+    if (c < 0) {
+      delay(1);
+      continue;
+    }
+    uint8_t b = static_cast<uint8_t>(c);
+
+    if (state < 4) {
+      if (b == CMD_HEADER[state]) {
+        state++;
+      } else {
+        state = (b == CMD_HEADER[0]) ? 1 : 0;
+        feedReportByte(b);  // still parse report frames that arrive meanwhile
+      }
+    } else if (state == 4) {
+      len = b;
+      state = 5;
+    } else if (state == 5) {
+      len |= static_cast<uint16_t>(b) << 8;
+      pos = 0;
+      state = (len >= 4 && len <= sizeof payload) ? 6 : 0;
+    } else if (state == 6) {
+      payload[pos++] = b;
+      if (pos == len) {
+        state = 7;
+      }
+    } else {
+      if (b != CMD_TAIL[state - 7]) {
+        state = 0;
+        continue;
+      }
+      if (++state < 11) {
+        continue;
+      }
+      state = 0;
+      if (getU16(payload) != (cmd | 0x0100)) {
+        continue;  // ACK for something else
+      }
+      if (getU16(payload + 2) != 0) {
+        return false;  // module rejected the command
+      }
+      if (reply) {
+        uint16_t n = len - 4;
+        if (n > replyMax) {
+          n = replyMax;
+        }
+        memcpy(reply, payload + 4, n);
+        if (replyLen) {
+          *replyLen = n;
+        }
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+bool RD_03E::enterConfigMode(unsigned long timeoutMs) {
+  run();  // drain pending report frames first
+  const uint8_t version[2] = { 0x01, 0x00 };
+  if (sendCommand(0x00FF, version, sizeof version, nullptr, 0, nullptr, timeoutMs)) {
+    return true;
+  }
+  // older protocol: enable without a version word
+  return sendCommand(0x00FF, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
+}
+
+bool RD_03E::exitConfigMode(unsigned long timeoutMs) {
+  return sendCommand(0x00FE, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
+}
+
+bool RD_03E::setThresholds(float motionNear, float motionFar, float stillNear, float stillFar,
+                           unsigned long timeoutMs) {
+  const float values[4] = { motionNear, motionFar, stillNear, stillFar };
+  uint8_t data[4 * 6];
+  for (uint16_t i = 0; i < 4; i++) {
+    putU16(data + i * 6, i);  // parameter id
+    memcpy(data + i * 6 + 2, &values[i], 4);
+  }
+
+  if (!enterConfigMode(timeoutMs)) {
+    exitConfigMode(timeoutMs);  // in case it entered but the ACK was lost
+    return false;
+  }
+  bool ok = sendCommand(0x0068, data, sizeof data, nullptr, 0, nullptr, timeoutMs);
+  ok &= exitConfigMode(timeoutMs);
+  return ok;
+}
+
+bool RD_03E::setSensitivity(uint16_t percent, unsigned long timeoutMs) {
+  if (percent < 10) {
+    percent = 10;
+  } else if (percent > 400) {
+    percent = 400;
+  }
+  float scale = 100.0f / percent;
+  return setThresholds(DEFAULT_MOTION_NEAR_THRESHOLD * scale, DEFAULT_MOTION_FAR_THRESHOLD * scale,
+                       DEFAULT_STILL_NEAR_THRESHOLD * scale, DEFAULT_STILL_FAR_THRESHOLD * scale, timeoutMs);
+}
+
+bool RD_03E::readParameters(Parameters& out, unsigned long timeoutMs) {
+  if (!enterConfigMode(timeoutMs)) {
+    exitConfigMode(timeoutMs);
+    return false;
+  }
+  uint8_t r[50];
+  uint16_t n = 0;
+  bool ok = sendCommand(0x0073, nullptr, 0, r, sizeof r, &n, timeoutMs) && n == sizeof r;
+  exitConfigMode(timeoutMs);
+  if (!ok) {
+    return false;
+  }
+
+  out.motionRangeMax = getU16(r + 0);
+  out.motionRangeMin = getU16(r + 2);
+  out.stillRangeMax = getU16(r + 4);
+  out.stillRangeMin = getU16(r + 6);
+  out.offTime = getU16(r + 8);
+  out.motionNearThreshold = getF32(r + 10);
+  out.motionFarThreshold = getF32(r + 14);
+  out.stillNearThreshold = getF32(r + 18);
+  out.stillFarThreshold = getF32(r + 22);
+  out.motionIIR = r[26];
+  out.stillIIR = r[27];
+  out.motionWindow = r[28];
+  out.stillWindow = r[29];
+  for (int i = 0; i < 4; i++) {
+    out.kalman[i] = getF32(r + 30 + i * 4);
+  }
+  int32_t cal;
+  memcpy(&cal, r + 46, 4);
+  out.distanceCalibration = cal;
+  return true;
 }

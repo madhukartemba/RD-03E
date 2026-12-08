@@ -54,3 +54,34 @@ if (radar.isSignificantMotion()) { /* someone got up */ }
 | `resetMotionFilter()` | forget the resting position |
 
 See `examples/NightMode` for a tuning sketch that prints the displacement.
+
+## Hardware sensitivity (module configuration)
+
+The ranging firmware accepts configuration commands over the same UART. The
+protocol below was reverse-engineered from Ai-Thinker's ranging PC tool
+(`xenp102rm01_tool`) and the command dispatcher in the ranging firmware
+(`XenP102RM01.hex`). It is not officially documented.
+
+```
+command  FD FC FB FA | length u16 | command u16 | data | 04 03 02 01
+ACK      FD FC FB FA | length u16 | command|0x0100 | status u16 (0 = OK) | data | 04 03 02 01
+
+0x00FF  enter config mode (data: protocol version u16 = 0x0001)
+0x00FE  exit config mode
+0x0068  detection thresholds: 4 x (id u16, float) - 0 motion near, 1 motion far,
+        2 still near, 3 still far (factory 40 / 6 / 40 / 9, higher = less sensitive)
+0x0067  ranges: 5 x (id u16, int32) - motion max, motion min, still max, still min (cm), off time
+0x0073  read all parameters (50 bytes)
+```
+
+```cpp
+radar.setSensitivity(50);           // thresholds x2: half as sensitive
+radar.setSensitivity(100);          // factory thresholds
+radar.setThresholds(60, 9, 80, 18); // or set them individually
+
+RD_03E::Parameters p;
+if (radar.readParameters(p)) { /* p.motionNearThreshold, p.motionRangeMax, ... */ }
+```
+
+These calls block while waiting for the module's ACK (up to the timeout per
+command, 300 ms by default) and return `false` if the module doesn't respond.

@@ -31,8 +31,39 @@ private:
 
   void handleFrame(uint8_t frameStatus, uint16_t rangeCm);
   void updateMotionFilter(unsigned long now, unsigned long dt);
+  void feedReportByte(uint8_t b);
+
+  bool sendCommand(uint16_t cmd, const uint8_t* data, uint16_t dataLen,
+                   uint8_t* reply, uint16_t replyMax, uint16_t* replyLen, unsigned long timeoutMs);
+  bool enterConfigMode(unsigned long timeoutMs);
+  bool exitConfigMode(unsigned long timeoutMs);
 
 public:
+  // Module parameters (ranging firmware). Read with readParameters().
+  struct Parameters {
+    uint16_t motionRangeMax;  // cm
+    uint16_t motionRangeMin;  // cm
+    uint16_t stillRangeMax;   // cm (micro-motion / stationary presence)
+    uint16_t stillRangeMin;   // cm
+    uint16_t offTime;         // module's own "no one" hold time
+    float motionNearThreshold;  // detection threshold close to the sensor
+    float motionFarThreshold;   // detection threshold at max range
+    float stillNearThreshold;
+    float stillFarThreshold;
+    uint8_t motionIIR;
+    uint8_t stillIIR;
+    uint8_t motionWindow;
+    uint8_t stillWindow;
+    float kalman[4];
+    int32_t distanceCalibration;
+  };
+
+  // Factory thresholds (Ai-Thinker's tool defaults). Higher = less sensitive.
+  static constexpr float DEFAULT_MOTION_NEAR_THRESHOLD = 40.0f;
+  static constexpr float DEFAULT_MOTION_FAR_THRESHOLD = 6.0f;
+  static constexpr float DEFAULT_STILL_NEAR_THRESHOLD = 40.0f;
+  static constexpr float DEFAULT_STILL_FAR_THRESHOLD = 9.0f;
+
   RD_03E(HardwareSerial& serial);
 
   void begin();
@@ -80,4 +111,26 @@ public:
   float getRestDistance();
   // forget the resting position (e.g. when switching modes)
   void resetMotionFilter();
+
+  // ---------------------------------------------------------------------------
+  // Module configuration (hardware sensitivity)
+  //
+  // The protocol was reverse-engineered from Ai-Thinker's ranging PC tool
+  // (XenP102RM01) and the ranging firmware's command dispatcher:
+  //   frame  FD FC FB FA | len u16 | cmd u16 | data | 04 03 02 01
+  //   ACK    same framing, cmd | 0x0100, then u16 status (0 = OK)
+  //   0x00FF enter config, 0x00FE exit config, 0x0068 detection thresholds,
+  //   0x0073 read all parameters.
+  // These calls block for up to `timeoutMs` per command while waiting for the
+  // module's ACK; report frames are not delivered while in config mode.
+  // ---------------------------------------------------------------------------
+
+  // Set the four detection thresholds (higher = less sensitive).
+  bool setThresholds(float motionNear, float motionFar, float stillNear, float stillFar,
+                     unsigned long timeoutMs = 300);
+  // Convenience: 100 = factory thresholds, 50 = thresholds doubled (half as
+  // sensitive), 200 = thresholds halved (twice as sensitive). Range 10..400.
+  bool setSensitivity(uint16_t percent, unsigned long timeoutMs = 300);
+  // Read the module's current parameters.
+  bool readParameters(Parameters& out, unsigned long timeoutMs = 300);
 };
