@@ -1,10 +1,41 @@
 # RD-03E
-An arduino library for the RD-03E mmWave Radar Sensor by [ai-thinker](https://docs.ai-thinker.com/en/rd-03)
 
+[![Arduino Library](https://img.shields.io/badge/Arduino-library-00979D?logo=arduino&logoColor=white)](https://github.com/madhukartemba/RD-03E)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-compatible-F5822A?logo=platformio&logoColor=white)](https://github.com/madhukartemba/RD-03E)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-This library is made with the help of this [YouTube video](https://youtu.be/AeF3XvX2t1Q?si=3PBxxAQGchgNPIiH) by [Electronic Clinic](https://www.youtube.com/@ElectroniClinic)
+Arduino / PlatformIO driver for the **Ai-Thinker [RD-03E](https://docs.ai-thinker.com/en/Rd-03E/index.html)**
+24 GHz mmWave radar (ranging firmware). It reads presence and distance, filters out
+small movements in software, and sets the module's detection sensitivity over UART.
 
-## Usage
+## Features
+
+- **Presence and distance.** Absent / moving / stationary status and target distance, with a robust frame parser (no dropped frames, always uses the newest report).
+- **Reduced-motion / night mode.** A distance-based filter that ignores small movements, such as turning over in bed, and reports only *significant motion*, such as getting up and walking away.
+- **Hardware sensitivity.** Sets the radar's detection thresholds with a single percentage, or reads back all module parameters.
+- **Non-intrusive.** No dynamic allocation and no background tasks; call `run()` from your loop.
+
+## Installation
+
+**PlatformIO** (`platformio.ini`):
+
+```ini
+lib_deps = https://github.com/madhukartemba/RD-03E.git
+```
+
+**Arduino IDE**: *Sketch → Include Library → Add .ZIP Library…* and select a ZIP of this repository.
+
+## Wiring
+
+| RD-03E | ESP32 (example) |
+| --- | --- |
+| TX | RX pin, e.g. GPIO 18 |
+| RX | TX pin, e.g. GPIO 19 |
+| 5V / GND | 5V / GND |
+
+The module talks at **256000 baud** (8N1).
+
+## Quick start
 
 ```cpp
 #include <RD_03E.h>
@@ -12,76 +43,123 @@ This library is made with the help of this [YouTube video](https://youtu.be/AeF3
 RD_03E radar(Serial1);
 
 void setup() {
-  radar.begin(18, 19);  // RX, TX (ESP32); 256000 baud by default
+  Serial.begin(115200);
+  radar.begin(18, 19);  // RX, TX
 }
 
 void loop() {
-  radar.run();  // call often, parses all pending frames
-  if (radar.isHumanPresent()) { /* ... */ }
+  radar.run();          // parse all pending frames; call often
+
+  if (radar.isHumanPresent()) {
+    Serial.printf("someone at %.2f m\n", radar.getDistance());
+  }
 }
 ```
 
-| Method | Description |
-| --- | --- |
-| `getStatus()` | `RD_03E_STATUS_ABSENT` (0), `RD_03E_STATUS_MOVING` (1) or `RD_03E_STATUS_STATIONARY` (2) |
-| `getDistance()` | distance to the target in metres |
-| `isHumanPresent()` | `true` while the sensor reports moving or stationary |
-| `getLastSucessfulRead()` | `millis()` of the last valid frame (0 = none yet) |
+## Night mode (reduced motion)
 
-## Reduced-motion (night) mode
-
-The RD-03E reports any movement, so turning over in bed counts as presence. The
-motion filter adds a software sensitivity based on the measured distance: it
-tracks where the target is resting and reports **significant motion** only when
-the target moves at least `minDisplacement` metres away from that position and
-stays there for at least `minDuration` ms, e.g. getting up and walking away.
-Small or brief movements are ignored, and the resting position slowly follows
-them.
+The RD-03E reports *any* movement, so someone turning over in bed counts as presence.
+The motion filter tracks where the target has been resting and reports **significant
+motion** only when the target moves at least `minDisplacement` metres away from that
+position and stays there for at least `minDuration` ms. Small or brief movements are
+absorbed, and the resting position slowly follows them.
 
 ```cpp
-radar.setMotionFilter(0.5, 1000);   // 0.5 m for 1 s (defaults); larger = less sensitive
+radar.setMotionFilter(0.5, 1000);   // 0.5 m for 1 s (default); larger = less sensitive
 
-if (radar.isSignificantMotion()) { /* someone got up */ }
+if (radar.isSignificantMotion()) {
+  // someone got up
+}
 ```
+
+Use `getDisplacement()` to see how far the target currently is from its resting
+position. It's handy for tuning (see [`examples/NightMode`](examples/NightMode)).
+
+## Hardware sensitivity
+
+```cpp
+radar.setSensitivity(50);            // thresholds x2 → half as sensitive
+radar.setSensitivity(100);           // factory thresholds
+radar.setThresholds(60, 9, 80, 18);  // motion near/far, stationary near/far
+
+RD_03E::Parameters p;
+if (radar.readParameters(p)) {
+  Serial.printf("motion threshold near %.1f far %.1f, range %u-%u cm\n",
+                p.motionNearThreshold, p.motionFarThreshold, p.motionRangeMin, p.motionRangeMax);
+}
+```
+
+Configuration calls briefly put the module in config mode (no reports during that time).
+They block until the module ACKs, up to the timeout (300 ms per command by default),
+and return `false` if it doesn't respond.
+
+## API
+
+### Presence
+
+| Method | Description |
+| --- | --- |
+| `begin(rx, tx)` / `begin(baud, rx, tx)` | start the UART (256000 baud by default) |
+| `run()` | parse pending report frames; call every loop |
+| `isHumanPresent()` | `true` while the module reports moving or stationary |
+| `getStatus()` | `RD_03E_STATUS_ABSENT` (0), `RD_03E_STATUS_MOVING` (1) or `RD_03E_STATUS_STATIONARY` (2) |
+| `getDistance()` | target distance in metres |
+| `getLastSucessfulRead()` | `millis()` of the last valid frame (0 = none yet) |
+
+### Motion filter
 
 | Method | Description |
 | --- | --- |
 | `setMotionFilter(metres, ms)` | minimum displacement and how long it must last |
-| `isSignificantMotion(withinMs = 1000)` | significant motion detected in the last `withinMs` |
+| `isSignificantMotion(withinMs = 1000)` | significant motion within the last `withinMs` |
 | `getLastSignificantMotion()` | `millis()` of the last significant motion (0 = none) |
-| `getDisplacement()` | current distance from the resting position (useful for tuning) |
+| `getDisplacement()` | current distance from the resting position, in metres |
 | `getRestDistance()` | resting position the filter compares against |
+| `setRestTimeConstant(ms)` | how quickly the resting position follows small drifts (default 3000) |
 | `resetMotionFilter()` | forget the resting position |
 
-See `examples/NightMode` for a tuning sketch that prints the displacement.
+### Module configuration
 
-## Hardware sensitivity (module configuration)
+| Method | Description |
+| --- | --- |
+| `setSensitivity(percent)` | 100 = factory thresholds, 50 = half as sensitive, 200 = twice as sensitive (10–400) |
+| `setThresholds(mNear, mFar, sNear, sFar)` | set detection thresholds directly (higher = less sensitive) |
+| `readParameters(Parameters&)` | read ranges, thresholds, filters and calibration from the module |
 
-The ranging firmware accepts configuration commands over the same UART. The
-protocol below was reverse-engineered from Ai-Thinker's ranging PC tool
-(`xenp102rm01_tool`) and the command dispatcher in the ranging firmware
-(`XenP102RM01.hex`). It is not officially documented.
+## Protocol notes
+
+Report frames (≈20 Hz):
+
+```
+AA AA | status | distance cm (u16 LE) | 55 55
+```
+
+Configuration (not officially documented; reverse-engineered from Ai-Thinker's ranging
+PC tool `xenp102rm01_tool` and the command dispatcher in firmware `XenP102RM01`):
 
 ```
 command  FD FC FB FA | length u16 | command u16 | data | 04 03 02 01
 ACK      FD FC FB FA | length u16 | command|0x0100 | status u16 (0 = OK) | data | 04 03 02 01
-
-0x00FF  enter config mode (data: protocol version u16 = 0x0001)
-0x00FE  exit config mode
-0x0068  detection thresholds: 4 x (id u16, float) - 0 motion near, 1 motion far,
-        2 still near, 3 still far (factory 40 / 6 / 40 / 9, higher = less sensitive)
-0x0067  ranges: 5 x (id u16, int32) - motion max, motion min, still max, still min (cm), off time
-0x0073  read all parameters (50 bytes)
 ```
 
-```cpp
-radar.setSensitivity(50);           // thresholds x2: half as sensitive
-radar.setSensitivity(100);          // factory thresholds
-radar.setThresholds(60, 9, 80, 18); // or set them individually
+| Command | Data | Meaning |
+| --- | --- | --- |
+| `0x00FF` | `u16` protocol version (`0x0001`) | enter config mode |
+| `0x00FE` | none | exit config mode |
+| `0x0067` | 5 × (`u16` id, `int32`) | motion max/min, stationary max/min (cm), off time |
+| `0x0068` | 4 × (`u16` id, `float`) | thresholds: motion near/far, stationary near/far (factory 40 / 6 / 40 / 9) |
+| `0x0069` | 2 × (`u16` id, `int32`) | motion / stationary IIR |
+| `0x0070` | 2 × (`u16` id, `int32`) | motion / stationary window |
+| `0x0071` | 4 × (`u16` id, `float`) | Kalman filter coefficients |
+| `0x0072` | 1 × (`u16` id, `int32`) | distance calibration |
+| `0x0073` | none | read all parameters (50-byte reply) |
 
-RD_03E::Parameters p;
-if (radar.readParameters(p)) { /* p.motionNearThreshold, p.motionRangeMax, ... */ }
-```
+## Examples
 
-These calls block while waiting for the module's ACK (up to the timeout per
-command, 300 ms by default) and return `false` if the module doesn't respond.
+- [`DistanceAndState`](examples/DistanceAndState): print distance and status
+- [`NightMode`](examples/NightMode): tune the reduced-motion filter
+
+## Credits
+
+Frame format first described in this [video](https://youtu.be/AeF3XvX2t1Q?si=3PBxxAQGchgNPIiH) by
+[Electronic Clinic](https://www.youtube.com/@ElectroniClinic).
