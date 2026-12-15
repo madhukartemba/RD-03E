@@ -80,6 +80,10 @@ void RD_03E::updateMotionFilter(unsigned long now, unsigned long dt) {
     return;
   }
 
+  if (status == RD_03E_STATUS_MOVING) {
+    lastMovingFrame = now;
+  }
+
   if (!restValid) {
     // a target appeared: take its position as the resting position.
     // Appearing alone is not significant; moving away from here is.
@@ -95,8 +99,13 @@ void RD_03E::updateMotionFilter(unsigned long now, unsigned long dt) {
       displacedSince = now;
     }
     if (now - displacedSince >= minMotionDuration) {
-      lastSignificantMotion = now;
-      // follow the target: further movement has to exceed the threshold again
+      // real movement is also reported as "moving" by the module; a jump in
+      // the distance of a stationary target is a measurement artefact
+      bool moved = lastMovingFrame != 0 && lastMovingFrame + minMotionDuration >= displacedSince;
+      if (moved || !requireMoving) {
+        lastSignificantMotion = now;
+      }
+      // either way, measure further movement from the new position
       restDistance = distance;
       displacedSince = 0;
     }
@@ -131,6 +140,14 @@ void RD_03E::setMotionFilter(float minDisplacementMeters, unsigned long minDurat
   minMotionDuration = minDurationMs;
 }
 
+void RD_03E::setRequireMovingStatus(bool require) {
+  requireMoving = require;
+}
+
+bool RD_03E::getRequireMovingStatus() {
+  return requireMoving;
+}
+
 void RD_03E::setRestTimeConstant(unsigned long ms) {
   restTimeConstant = ms;
 }
@@ -163,6 +180,7 @@ void RD_03E::resetMotionFilter() {
   restValid = false;
   displacedSince = 0;
   lastSignificantMotion = 0;
+  lastMovingFrame = 0;
 }
 
 // -----------------------------------------------------------------------------

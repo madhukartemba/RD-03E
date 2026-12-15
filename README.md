@@ -73,6 +73,11 @@ if (radar.isSignificantMotion()) {
 }
 ```
 
+A displacement only counts if the module also reports **moving** while it happens (or up to
+`minDuration` before). The distance reported for someone lying still can jump by a metre or more
+while the status stays *stationary*; such jumps just move the resting position. Turn this off with
+`setRequireMovingStatus(false)`.
+
 Use `getDisplacement()` to see how far the target currently is from its resting
 position. It's handy for tuning (see [`examples/NightMode`](examples/NightMode)).
 
@@ -119,6 +124,7 @@ and return `false` if the module doesn't respond.
 | Method | Description |
 | --- | --- |
 | `setMotionFilter(metres, ms)` | minimum displacement and how long it must last |
+| `setRequireMovingStatus(bool)` | only count displacements the module also reports as moving (default `true`) |
 | `isSignificantMotion(withinMs = 1000)` | significant motion within the last `withinMs` |
 | `getLastSignificantMotion()` | `millis()` of the last significant motion (0 = none) |
 | `getDisplacement()` | current distance from the resting position, in metres |

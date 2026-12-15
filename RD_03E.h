@@ -28,6 +28,8 @@ private:
   float restDistance = 0;
   unsigned long displacedSince = 0;
   unsigned long lastSignificantMotion = 0;
+  bool requireMoving = true;          // count only displacements the module also reports as motion
+  unsigned long lastMovingFrame = 0;  // millis() of the last "moving" report
 
   void handleFrame(uint8_t frameStatus, uint16_t rangeCm);
   void updateMotionFilter(unsigned long now, unsigned long dt);
@@ -96,8 +98,16 @@ public:
   // Larger displacement / longer duration = less sensitive.
   // The filter always runs; use isSignificantMotion() instead of
   // isHumanPresent() when you want the reduced sensitivity.
+  //
+  // The distance reported for someone lying still can jump by a metre or more
+  // (seen on a real module: 2.0 <-> 3.3 m while asleep, status "stationary"
+  // throughout). By default a displacement therefore only counts if the module
+  // also reported "moving" while it happened (or up to `minDurationMs` before);
+  // a jump without motion just moves the resting position.
   // ---------------------------------------------------------------------------
   void setMotionFilter(float minDisplacementMeters, unsigned long minDurationMs);
+  void setRequireMovingStatus(bool require);
+  bool getRequireMovingStatus();
   void setRestTimeConstant(unsigned long ms);
   float getMinDisplacement();
   unsigned long getMinMotionDuration();

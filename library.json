@@ -1,6 +1,6 @@
 {
   "name": "RD-03E Radar Sensor",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Driver for the Ai-Thinker RD-03E 24 GHz mmWave radar: presence, distance, reduced-motion (night) filtering and hardware sensitivity over UART.",
   "keywords": ["radar", "mmwave", "rd-03e", "ai-thinker", "presence", "distance", "sensor", "24ghz"],
   "repository": { "type": "git", "url": "https://github.com/madhukartemba/RD-03E.git" },
