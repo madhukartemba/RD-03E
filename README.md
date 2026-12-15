@@ -92,8 +92,14 @@ if (radar.readParameters(p)) {
 ```
 
 Configuration calls briefly put the module in config mode (no reports during that time).
-They block until the module ACKs, up to the timeout (300 ms per command by default),
-and return `false` if it doesn't respond.
+They block for about 1.2 s plus the wait for each ACK (300 ms timeout per command by default),
+and return `false` if the module doesn't respond.
+
+> [!NOTE]
+> After entering config mode the module needs a pause before the next command. A command
+> sent right after the ACK can go unanswered and leave the module hung (no reports, no
+> replies) until it is power-cycled. The library waits `RD_03E_CONFIG_SETTLE_MS` (1000 ms)
+> before continuing (override with a build flag, e.g. `-D RD_03E_CONFIG_SETTLE_MS=1500`).
 
 ## API
 
@@ -147,7 +153,7 @@ ACK      FD FC FB FA | length u16 | command|0x0100 | status u16 (0 = OK) | data 
 
 | Command | Data | Meaning |
 | --- | --- | --- |
-| `0x00FF` | `u16` protocol version (`0x0001`) | enter config mode |
+| `0x00FF` | `u16` protocol version (`0x0001`) | enter config mode (wait ~1 s before the next command) |
 | `0x00FE` | none | exit config mode |
 | `0x0067` | 5 × (`u16` id, `int32`) | motion max/min, stationary max/min (cm), off time |
 | `0x0068` | 4 × (`u16` id, `float`) | thresholds: motion near/far, stationary near/far (factory 40 / 6 / 40 / 9) |

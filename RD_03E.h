@@ -35,6 +35,7 @@ private:
 
   bool sendCommand(uint16_t cmd, const uint8_t* data, uint16_t dataLen,
                    uint8_t* reply, uint16_t replyMax, uint16_t* replyLen, unsigned long timeoutMs);
+  void pause(unsigned long ms);
   bool enterConfigMode(unsigned long timeoutMs);
   bool exitConfigMode(unsigned long timeoutMs);
 
@@ -121,8 +122,9 @@ public:
   //   ACK    same framing, cmd | 0x0100, then u16 status (0 = OK)
   //   0x00FF enter config, 0x00FE exit config, 0x0068 detection thresholds,
   //   0x0073 read all parameters.
-  // These calls block for up to `timeoutMs` per command while waiting for the
-  // module's ACK; report frames are not delivered while in config mode.
+  // These calls block for about 1.2 s (the module needs a pause after entering
+  // config mode, see RD_03E_CONFIG_SETTLE_MS) plus up to `timeoutMs` per command
+  // while waiting for ACKs; the module sends no reports while in config mode.
   // ---------------------------------------------------------------------------
 
   // Set the four detection thresholds (higher = less sensitive).

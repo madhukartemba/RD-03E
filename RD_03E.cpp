@@ -169,6 +169,17 @@ void RD_03E::resetMotionFilter() {
 // Module configuration
 // -----------------------------------------------------------------------------
 
+// The module needs a pause after entering config mode: a command sent right
+// after the ACK (~20 ms) can go unanswered and leave the module hung, silent
+// until it is power-cycled. Observed on a real RD-03E; 4 s gaps always worked.
+#ifndef RD_03E_CONFIG_SETTLE_MS
+#define RD_03E_CONFIG_SETTLE_MS 1000
+#endif
+// gap between later commands of a config session
+#ifndef RD_03E_COMMAND_GAP_MS
+#define RD_03E_COMMAND_GAP_MS 100
+#endif
+
 static const uint8_t CMD_HEADER[4] = { 0xFD, 0xFC, 0xFB, 0xFA };
 static const uint8_t CMD_TAIL[4] = { 0x04, 0x03, 0x02, 0x01 };
 
@@ -262,18 +273,37 @@ bool RD_03E::sendCommand(uint16_t cmd, const uint8_t* data, uint16_t dataLen,
   return false;
 }
 
+// wait without sending, still parsing any report frames that arrive
+void RD_03E::pause(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {
+    int c = hardwareSerial.read();
+    if (c < 0) {
+      delay(1);
+      continue;
+    }
+    feedReportByte(static_cast<uint8_t>(c));
+  }
+}
+
 bool RD_03E::enterConfigMode(unsigned long timeoutMs) {
   run();  // drain pending report frames first
   const uint8_t version[2] = { 0x01, 0x00 };
-  if (sendCommand(0x00FF, version, sizeof version, nullptr, 0, nullptr, timeoutMs)) {
-    return true;
+  bool ok = sendCommand(0x00FF, version, sizeof version, nullptr, 0, nullptr, timeoutMs);
+  if (!ok) {
+    // it may have entered config mode and the ACK got lost: let it settle first
+    pause(RD_03E_CONFIG_SETTLE_MS);
+    // older protocol: enable without a version word
+    ok = sendCommand(0x00FF, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
   }
-  // older protocol: enable without a version word
-  return sendCommand(0x00FF, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
+  pause(RD_03E_CONFIG_SETTLE_MS);
+  return ok;
 }
 
 bool RD_03E::exitConfigMode(unsigned long timeoutMs) {
-  return sendCommand(0x00FE, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
+  bool ok = sendCommand(0x00FE, nullptr, 0, nullptr, 0, nullptr, timeoutMs);
+  pause(RD_03E_COMMAND_GAP_MS);
+  return ok;
 }
 
 bool RD_03E::setThresholds(float motionNear, float motionFar, float stillNear, float stillFar,
@@ -290,6 +320,7 @@ bool RD_03E::setThresholds(float motionNear, float motionFar, float stillNear, f
     return false;
   }
   bool ok = sendCommand(0x0068, data, sizeof data, nullptr, 0, nullptr, timeoutMs);
+  pause(RD_03E_COMMAND_GAP_MS);
   ok &= exitConfigMode(timeoutMs);
   return ok;
 }
@@ -322,6 +353,7 @@ bool RD_03E::readParameters(Parameters& out, unsigned long timeoutMs) {
   uint8_t r[50];
   uint16_t n = 0;
   bool ok = sendCommand(0x0073, nullptr, 0, r, sizeof r, &n, timeoutMs) && n == sizeof r;
+  pause(RD_03E_COMMAND_GAP_MS);
   exitConfigMode(timeoutMs);
   if (!ok) {
     return false;
