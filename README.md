@@ -78,6 +78,15 @@ A displacement only counts if the module also reports **moving** while it happen
 while the status stays *stationary*; such jumps just move the resting position. Turn this off with
 `setRequireMovingStatus(false)`.
 
+The module only measures distance, not direction, so walking *across* its view barely changes
+the distance. For that case there is a second trigger: **sustained motion**. Walking somewhere is
+several seconds of motion, turning over in bed a short burst.
+
+```cpp
+radar.setMotionTimeFilter(2000, 4000);  // "moving" for 2 s within the last 4 s also counts
+Serial.println(radar.getMovingTime());   // ms of motion in the window, handy for tuning
+```
+
 Use `getDisplacement()` to see how far the target currently is from its resting
 position. It's handy for tuning (see [`examples/NightMode`](examples/NightMode)).
 
@@ -125,6 +134,8 @@ and return `false` if the module doesn't respond.
 | --- | --- |
 | `setMotionFilter(metres, ms)` | minimum displacement and how long it must last |
 | `setRequireMovingStatus(bool)` | only count displacements the module also reports as moving (default `true`) |
+| `setMotionTimeFilter(ms, windowMs)` | also count `ms` of reported motion within the last `windowMs` (max 10 s; `0` = off, default) |
+| `getMovingTime(windowMs = 0)` | ms the module reported moving within the window (`0` = configured window) |
 | `isSignificantMotion(withinMs = 1000)` | significant motion within the last `withinMs` |
 | `getLastSignificantMotion()` | `millis()` of the last significant motion (0 = none) |
 | `getDisplacement()` | current distance from the resting position, in metres |

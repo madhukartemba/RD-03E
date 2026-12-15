@@ -82,6 +82,10 @@ void RD_03E::updateMotionFilter(unsigned long now, unsigned long dt) {
 
   if (status == RD_03E_STATUS_MOVING) {
     lastMovingFrame = now;
+    recordMoving(now, dt);
+    if (minMovingTime > 0 && getMovingTime(movingWindow) >= minMovingTime) {
+      lastSignificantMotion = now;  // sustained motion, whatever the direction
+    }
   }
 
   if (!restValid) {
@@ -117,6 +121,70 @@ void RD_03E::updateMotionFilter(unsigned long now, unsigned long dt) {
       restDistance += (distance - restDistance) * alpha;
     }
   }
+}
+
+// Add the time since the previous frame to the current 100 ms bucket.
+void RD_03E::recordMoving(unsigned long now, unsigned long dt) {
+  if (dt == 0) {
+    return;  // first frame: no interval to attribute yet
+  }
+  if (dt > 200) {
+    dt = 200;  // frames come every ~50 ms; don't count a gap as motion
+  }
+  unsigned long bucket = now / MOTION_BUCKET_MS;
+  if (bucket != lastBucket) {
+    // clear the buckets skipped since the last moving frame
+    unsigned long gap = bucket - lastBucket;
+    if (gap > static_cast<unsigned long>(MOTION_BUCKETS)) {
+      gap = MOTION_BUCKETS;
+    }
+    for (unsigned long i = 1; i <= gap; i++) {
+      movingBuckets[(lastBucket + i) % MOTION_BUCKETS] = 0;
+    }
+    lastBucket = bucket;
+  }
+  uint8_t& b = movingBuckets[bucket % MOTION_BUCKETS];
+  b = (b + dt > MOTION_BUCKET_MS) ? MOTION_BUCKET_MS : b + dt;
+}
+
+void RD_03E::setMotionTimeFilter(unsigned long minMovingMs, unsigned long windowMs) {
+  if (windowMs > MOTION_HISTORY_MS) {
+    windowMs = MOTION_HISTORY_MS;
+  }
+  if (windowMs < MOTION_BUCKET_MS) {
+    windowMs = MOTION_BUCKET_MS;
+  }
+  movingWindow = windowMs;
+  minMovingTime = minMovingMs > windowMs ? windowMs : minMovingMs;
+}
+
+unsigned long RD_03E::getMinMovingTime() {
+  return minMovingTime;
+}
+
+unsigned long RD_03E::getMovingWindow() {
+  return movingWindow;
+}
+
+unsigned long RD_03E::getMovingTime(unsigned long windowMs) {
+  if (windowMs == 0) {
+    windowMs = movingWindow;
+  }
+  unsigned long n = (windowMs + MOTION_BUCKET_MS - 1) / MOTION_BUCKET_MS;
+  if (n > static_cast<unsigned long>(MOTION_BUCKETS)) {
+    n = MOTION_BUCKETS;
+  }
+  unsigned long nowBucket = millis() / MOTION_BUCKET_MS;
+  unsigned long total = 0;
+  // buckets newer than lastBucket hold no motion; older ones are in the ring
+  for (unsigned long i = 0; i < n && i <= nowBucket; i++) {
+    unsigned long b = nowBucket - i;
+    if (b > lastBucket || lastBucket - b >= static_cast<unsigned long>(MOTION_BUCKETS)) {
+      continue;
+    }
+    total += movingBuckets[b % MOTION_BUCKETS];
+  }
+  return total;
 }
 
 float RD_03E::getDistance() {
@@ -181,6 +249,7 @@ void RD_03E::resetMotionFilter() {
   displacedSince = 0;
   lastSignificantMotion = 0;
   lastMovingFrame = 0;
+  memset(movingBuckets, 0, sizeof movingBuckets);
 }
 
 // -----------------------------------------------------------------------------

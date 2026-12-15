@@ -31,6 +31,18 @@ private:
   bool requireMoving = true;          // count only displacements the module also reports as motion
   unsigned long lastMovingFrame = 0;  // millis() of the last "moving" report
 
+  // Sustained-motion detector: how long the module reported "moving" recently,
+  // in 100 ms buckets (up to MOTION_HISTORY_MS of history)
+  static constexpr unsigned long MOTION_BUCKET_MS = 100;
+  static constexpr int MOTION_BUCKETS = 100;
+  static constexpr unsigned long MOTION_HISTORY_MS = MOTION_BUCKET_MS * MOTION_BUCKETS;
+  uint8_t movingBuckets[MOTION_BUCKETS] = { 0 };  // ms of "moving" in each bucket (0..100)
+  unsigned long lastBucket = 0;                    // absolute index (millis / 100) of the newest bucket
+  unsigned long minMovingTime = 0;                 // 0 = time rule off
+  unsigned long movingWindow = 4000;
+
+  void recordMoving(unsigned long now, unsigned long dt);
+
   void handleFrame(uint8_t frameStatus, uint16_t rangeCm);
   void updateMotionFilter(unsigned long now, unsigned long dt);
   void feedReportByte(uint8_t b);
@@ -108,6 +120,16 @@ public:
   void setMotionFilter(float minDisplacementMeters, unsigned long minDurationMs);
   void setRequireMovingStatus(bool require);
   bool getRequireMovingStatus();
+
+  // Second trigger for significant motion that doesn't depend on direction:
+  // the module reported "moving" for at least `minMovingMs` within the last
+  // `windowMs` (max 10 s). Walking somewhere is several seconds of motion,
+  // turning over in bed a short burst. minMovingMs = 0 turns it off (default).
+  void setMotionTimeFilter(unsigned long minMovingMs, unsigned long windowMs);
+  unsigned long getMinMovingTime();
+  unsigned long getMovingWindow();
+  // ms the module reported "moving" within the last `windowMs` (0 = configured window)
+  unsigned long getMovingTime(unsigned long windowMs = 0);
   void setRestTimeConstant(unsigned long ms);
   float getMinDisplacement();
   unsigned long getMinMotionDuration();
